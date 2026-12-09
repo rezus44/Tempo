@@ -11,20 +11,25 @@ let googleLinks = JSON.parse(localStorage.getItem(G_MAP_KEY) || '{}');
 function gStatus(s){document.getElementById('googleStatus').textContent=s;}
 function saveGoogleLinks(){localStorage.setItem(G_MAP_KEY,JSON.stringify(googleLinks));}
 function googleReady(){return !!(window.google && google.accounts && google.accounts.oauth2);}
+const TEMPO_TEST_CALENDAR='7cbb839561ce87e6b9685ae546d6fb1d609cb2523437f5f5ce78db0474a6fd96@group.calendar.google.com';
+let googleExpires=0,refreshInFlight=null,googleGeneration=0;
+async function acceptGoogleToken(result,generation){if(generation!==googleGeneration)throw Error('Connexion annulée');if(!result.access_token)throw Error('Jeton Google absent');googleToken=result.access_token;googleExpires=Date.now()+Number(result.expires_in||3600)*1000;}
+async function refreshGoogle(){if(!refreshInFlight){const generation=googleGeneration;refreshInFlight=(async()=>{await acceptGoogleToken(await window.tempoGoogleCall({action:'refresh'}),generation)})().finally(()=>refreshInFlight=null)}return refreshInFlight;}
 function connectGoogle(){
- const clientId=document.getElementById('googleClientId').value.trim();
- if(!clientId.endsWith('.apps.googleusercontent.com')){gStatus('Renseigne un ID client OAuth Google valide.');return;}
- if(location.protocol!=='https:' && location.hostname!=='localhost'){gStatus('Héberge cette application en HTTPS avant de connecter Google.');return;}
- if(!googleReady()){gStatus('La bibliothèque Google n’est pas encore chargée. Vérifie ta connexion Internet.');window.tempoCheck?.();return;}
- localStorage.setItem(G_CLIENT_KEY,clientId);
- try { googleTokenClient=google.accounts.oauth2.initTokenClient({client_id:clientId,scope:GOOGLE_SCOPE,callback:async response=>{
-   if(response.error){gStatus('Connexion refusée : '+response.error);return;}
-   googleToken=response.access_token;gStatus('Google connecté pour cette session. Chargement des calendriers…');await loadGoogleCalendars();if(document.getElementById('googleCalendar').value)await syncGoogle();
- }});
- googleTokenClient.requestAccessToken({prompt:'consent'}); } catch(e) {gStatus('Erreur de connexion : '+(e.message||e));window.tempoReport?.('Erreur Google OAuth : '+(e.message||e));}
+ if(!window.tempoGoogleCall||!window.tempoGoogleLoggedIn?.())return gStatus('Connecte d’abord ton compte Tempo.');
+ if(!googleReady())return gStatus('Bibliothèque Google indisponible.');
+ const clientId='210183003682-n1mkgqu3i5enpt47rkpmi780o16i1162.apps.googleusercontent.com';
+ const generation=++googleGeneration;
+ try{googleTokenClient=google.accounts.oauth2.initCodeClient({client_id:clientId,scope:GOOGLE_SCOPE,ux_mode:'popup',callback:async response=>{try{if(response.error||!response.code)throw Error(response.error||'Code absent');await acceptGoogleToken(await window.tempoGoogleCall({action:'exchange',code:response.code}),generation);await loadGoogleCalendars();gStatus('Google connecté durablement. Agenda de test uniquement.');await autoGoogleRead();}catch(e){gStatus(e.message)}}});googleTokenClient.requestCode()}catch(e){gStatus(e.message)}
 }
+async function autoGoogleRead(){
+ if(!window.tempoGoogleLoggedIn?.()||document.hidden||!navigator.onLine)return;
+ try{if(!googleToken||Date.now()>googleExpires-60000)await refreshGoogle();await loadGoogleCalendars();if(!googleCalendars.length)return;gStatus('Connexion Google restaurée — agenda de test disponible.');}catch(e){gStatus('Google : '+e.message)}
+}
+window.tempoGoogleResume=autoGoogleRead;
+window.tempoGoogleClear=()=>{googleGeneration++;googleToken=null;googleExpires=0;googleCalendars=[];document.getElementById('googleCalendar').replaceChildren();gStatus('Compte Tempo déconnecté');};
 async function gFetch(path,opts={}){
- if(!googleToken)throw Error('Reconnecte Google : la session a expiré ou n’est pas ouverte.');
+ if(!googleToken||Date.now()>googleExpires-60000)await refreshGoogle();
  const r=await fetch('https://www.googleapis.com/calendar/v3'+path,{...opts,headers:{Authorization:'Bearer '+googleToken,'Content-Type':'application/json',...(opts.headers||{})}});
  if(r.status===401){googleToken=null;throw Error('Session Google expirée. Reconnecte-toi.');}
  const body=await r.json().catch(()=>({}));
@@ -34,7 +39,7 @@ async function gFetch(path,opts={}){
 async function loadGoogleCalendars(){
  try{
   const result=await gFetch('/users/me/calendarList?maxResults=250');
-  googleCalendars=(result.items||[]).filter(c=>['owner','writer'].includes(c.accessRole));
+  googleCalendars=(result.items||[]).filter(c=>['owner','writer'].includes(c.accessRole)&&c.id===TEMPO_TEST_CALENDAR);
   const select=document.getElementById('googleCalendar');
   select.replaceChildren();
   for(const c of googleCalendars){const opt=document.createElement('option');opt.value=c.id;opt.textContent=c.summary+(c.primary?' (principal)':'');select.appendChild(opt);}
@@ -68,7 +73,7 @@ function localFromGoogle(e,calendarId){
 async function syncGoogle(){
  const cal=document.getElementById('googleCalendar').value;
  if(!googleToken){gStatus('Connecte Google avant de synchroniser.');return;}
- if(!cal){gStatus('Sélectionne un calendrier Google.');return;}
+ if(cal!==TEMPO_TEST_CALENDAR){gStatus('Seul l’agenda de test est autorisé.');return;}
  localStorage.setItem(G_CAL_KEY,cal);
  gStatus('Synchronisation en cours…');
  let created=0,updated=0,imported=0,conflicts=0;
@@ -108,7 +113,7 @@ async function syncGoogle(){
    }
   }
   // Publish only items explicitly targeted to Google; do not upload internal tasks.
-  for(const i of items.filter(x=>x.destination==='google-personal'||x.destination==='google-work')){
+  for(const i of []){
    const link=googleLinks[i.id];
    if(link&&link.calendarId!==cal)continue;
    const payload=googleEventFromItem(i),hash=JSON.stringify(payload);
@@ -127,5 +132,5 @@ async function syncGoogle(){
   gStatus(`Synchronisation terminée : ${created} créé(s), ${updated} modifié(s), ${imported} importé(s), ${conflicts} conflit(s) non écrasé(s). Les changements effectués dans Google sur des éléments déjà importés ne sont pas encore rapatriés automatiquement.`);
  }catch(e){saveGoogleLinks();persist();render();gStatus('Synchronisation interrompue : '+e.message+' — Les opérations déjà effectuées peuvent avoir été enregistrées.');}
 }
-function disconnectGoogle(){googleToken=null;googleTokenClient=null;googleCalendars=[];document.getElementById('googleCalendar').replaceChildren();gStatus('Déconnecté de Google pour cette session. Les événements locaux sont conservés.');}
-document.getElementById('googleClientId').value=localStorage.getItem(G_CLIENT_KEY)||'';
+async function disconnectGoogle(){try{await window.tempoGoogleCall({action:'disconnect'});window.tempoGoogleClear();gStatus('Autorisation Google révoquée pour ce compte Tempo.')}catch(e){gStatus(e.message)}}
+document.getElementById('googleClientId').value='210183003682-n1mkgqu3i5enpt47rkpmi780o16i1162.apps.googleusercontent.com';document.getElementById('googleClientId').readOnly=true;
