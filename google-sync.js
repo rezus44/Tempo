@@ -59,10 +59,11 @@ async function loadGoogleCalendars(){
 }
 function googleEventFromItem(i){
  const cat=getCategory(i);
- if(i.allDay && i.endDateExclusive){return {summary:i.title,description:(i.notes||'')+'\n\n[Tempo ID: '+i.id+']',start:{date:i.date},end:{date:i.endDateExclusive},colorId:i.googleOriginalColorId||cat.googleColorId||closestGoogle(cat.color)};}
+ const locationFields=i.location?{location:i.location}:{};
+ if(i.allDay && i.endDateExclusive){return {summary:i.title,...locationFields,description:(i.notes||'')+'\n\n[Tempo ID: '+i.id+']',start:{date:i.date},end:{date:i.endDateExclusive},colorId:i.googleOriginalColorId||cat.googleColorId||closestGoogle(cat.color)};}
  const start=new Date(i.date+'T'+i.start+':00');
  const end=new Date(start.getTime()+Number(i.duration)*60000);
- return {summary:i.title,description:(i.notes||'')+'\n\n[Tempo ID: '+i.id+']',start:{dateTime:start.toISOString()},end:{dateTime:end.toISOString()},colorId:i.googleOriginalColorId||cat.googleColorId||closestGoogle(cat.color)};
+ return {summary:i.title,...locationFields,description:(i.notes||'')+'\n\n[Tempo ID: '+i.id+']',start:{dateTime:start.toISOString()},end:{dateTime:end.toISOString()},colorId:i.googleOriginalColorId||cat.googleColorId||closestGoogle(cat.color)};
 }
 function googleColorOf(e,calendarId){
  const calendar=googleCalendars.find(c=>c.id===calendarId);
@@ -76,7 +77,7 @@ function localFromGoogle(e,calendarId){
  if(!rawStart)return null;
  const d=allDay?new Date(rawStart+'T12:00:00'):new Date(rawStart);
  const end=allDay?new Date((e.end?.date||rawStart)+'T12:00:00'):new Date(e.end?.dateTime||rawStart);
- return {id:crypto.randomUUID(),title:e.summary||'Sans titre',destination:'google-personal',category:'pers',googleImported:true,googleOriginalColor:googleColorOf(e,calendarId),googleOriginalColorId:e.colorId||null,date:localDate(d),start:allDay?'00:00':String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0'),duration:Math.max(5,Math.round((end-d)/60000)),allDay,endDateExclusive:allDay?(e.end?.date||rawStart):null,priority:'Normale',notes:(e.description||'').replace(/\n\n\[Tempo ID: [^\]]+\]/g,''),photo:'',reminder:0};
+ return {id:crypto.randomUUID(),title:e.summary||'Sans titre',destination:'google-personal',category:'pers',googleImported:true,googleOriginalColor:googleColorOf(e,calendarId),googleOriginalColorId:e.colorId||null,date:localDate(d),start:allDay?'00:00':String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0'),duration:Math.max(5,Math.round((end-d)/60000)),allDay,endDateExclusive:allDay?(e.end?.date||rawStart):null,priority:'Normale',location:e.location||'',notes:(e.description||'').replace(/\n\n\[Tempo ID: [^\]]+\]/g,''),photo:'',reminder:0};
 }
 
 let googleOperations = Promise.resolve();
@@ -115,6 +116,7 @@ async function saveGoogleEvent(item){
     const changes = Object.fromEntries(Object.entries(payload).filter(([key,value]) =>
      JSON.stringify(value)!==JSON.stringify(baseline[key])
     ));
+    if(baseline.location && !payload.location)changes.location='';
     result = await gFetch(eventsPath+'/'+encodeURIComponent(link.eventId), {
      method:'PATCH', headers:{'If-Match':link.etag}, body:JSON.stringify(changes)
     });
@@ -177,7 +179,7 @@ async function readGoogleEvents(cal){
    if(!local || !remoteEvent || remoteEvent.status==='cancelled')continue;
    if(!local.googleImported && !('googleOriginalColor' in local) && JSON.stringify(googleEventFromItem(local))===link.localHash)local.googleImported=true;
    if(JSON.stringify(googleEventFromItem(local))===link.localHash){
-    const fresh=localFromGoogle(remoteEvent,cal);if(!fresh)continue;Object.assign(local,{title:fresh.title,date:fresh.date,start:fresh.start,duration:fresh.duration,allDay:fresh.allDay,endDateExclusive:fresh.endDateExclusive,notes:fresh.notes});
+    const fresh=localFromGoogle(remoteEvent,cal);if(!fresh)continue;Object.assign(local,{title:fresh.title,date:fresh.date,start:fresh.start,duration:fresh.duration,allDay:fresh.allDay,endDateExclusive:fresh.endDateExclusive,notes:fresh.notes,location:fresh.location});
     if(local.googleImported){
      local.googleOriginalColor=googleColorOf(remoteEvent,cal);
      local.googleOriginalColorId=remoteEvent.colorId||null;
