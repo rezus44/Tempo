@@ -11,7 +11,6 @@ let googleLinks = JSON.parse(localStorage.getItem(G_MAP_KEY) || '{}');
 function gStatus(s){document.getElementById('googleStatus').textContent=s;}
 function saveGoogleLinks(){localStorage.setItem(G_MAP_KEY,JSON.stringify(googleLinks));}
 function googleReady(){return !!(window.google && google.accounts && google.accounts.oauth2);}
-const TEMPO_TEST_CALENDAR='7cbb839561ce87e6b9685ae546d6fb1d609cb2523437f5f5ce78db0474a6fd96@group.calendar.google.com';
 let googleExpires=0,refreshInFlight=null,googleGeneration=0;
 async function acceptGoogleToken(result,generation){if(generation!==googleGeneration)throw Error('Connexion annulée');if(!result.access_token)throw Error('Jeton Google absent');googleToken=result.access_token;googleExpires=Date.now()+Number(result.expires_in||3600)*1000;}
 async function refreshGoogle(){if(!refreshInFlight){const generation=googleGeneration;refreshInFlight=(async()=>{await acceptGoogleToken(await window.tempoGoogleCall({action:'refresh'}),generation)})().finally(()=>refreshInFlight=null)}return refreshInFlight;}
@@ -20,7 +19,7 @@ function connectGoogle(){
  if(!googleReady())return gStatus('Bibliothèque Google indisponible.');
  const clientId='210183003682-n1mkgqu3i5enpt47rkpmi780o16i1162.apps.googleusercontent.com';
  const generation=++googleGeneration;
- try{googleTokenClient=google.accounts.oauth2.initCodeClient({client_id:clientId,scope:GOOGLE_SCOPE,ux_mode:'popup',callback:async response=>{try{if(response.error||!response.code)throw Error(response.error||'Code absent');await acceptGoogleToken(await window.tempoGoogleCall({action:'exchange',code:response.code}),generation);await loadGoogleCalendars();gStatus('Google connecté durablement. Agenda de test uniquement.');await autoGoogleRead();}catch(e){gStatus(e.message)}}});googleTokenClient.requestCode()}catch(e){gStatus(e.message)}
+ try{googleTokenClient=google.accounts.oauth2.initCodeClient({client_id:clientId,scope:GOOGLE_SCOPE,ux_mode:'popup',callback:async response=>{try{if(response.error||!response.code)throw Error(response.error||'Code absent');await acceptGoogleToken(await window.tempoGoogleCall({action:'exchange',code:response.code}),generation);await loadGoogleCalendars();gStatus('Google connecté. Choisis l’agenda dans les paramètres.');await autoGoogleRead();}catch(e){gStatus(e.message)}}});googleTokenClient.requestCode()}catch(e){gStatus(e.message)}
 }
 let autoBusy=false,lastAuto=0;
 async function autoGoogleRead(){
@@ -36,17 +35,22 @@ async function gFetch(path,opts={}){
  const r=await fetch('https://www.googleapis.com/calendar/v3'+path,{...opts,headers:{Authorization:'Bearer '+googleToken,'Content-Type':'application/json',...(opts.headers||{})}});
  if(r.status===401){googleToken=null;throw Error('Session Google expirée. Reconnecte-toi.');}
  const body=await r.json().catch(()=>({}));
- if(!r.ok)throw Error(body.error?.message||'Erreur Google '+r.status);
+ if(!r.ok){
+  const error = Error(body.error?.message||'Erreur Google '+r.status);
+  error.status = r.status;
+  throw error;
+ }
  return body;
 }
 async function loadGoogleCalendars(){
  try{
   const result=await gFetch('/users/me/calendarList?maxResults=250');
-  googleCalendars=(result.items||[]).filter(c=>['owner','writer'].includes(c.accessRole)&&c.id===TEMPO_TEST_CALENDAR);
+  googleCalendars=(result.items||[]).filter(c=>['owner','writer'].includes(c.accessRole));
   const select=document.getElementById('googleCalendar');
-  select.replaceChildren();
+  const saved = select.value || localStorage.getItem(G_CAL_KEY);
+  select.replaceChildren(new Option('Choisir un agenda Google', ''));
   for(const c of googleCalendars){const opt=document.createElement('option');opt.value=c.id;opt.textContent=c.summary+(c.primary?' (principal)':'');select.appendChild(opt);}
-  select.value=googleCalendars.some(c=>c.id===localStorage.getItem(G_CAL_KEY))?localStorage.getItem(G_CAL_KEY):googleCalendars[0]?.id||'';
+  select.value=googleCalendars.some(c=>c.id===saved)?saved:'';
   try { googleColors=await gFetch('/colors'); } catch(e) { googleColors=null; }
   gStatus(googleCalendars.length+' calendrier(s) modifiable(s) trouvé(s). Sélectionne un calendrier, puis lance la synchronisation.');
  }catch(e){gStatus('Impossible de charger les calendriers : '+e.message);}
@@ -73,18 +77,77 @@ function localFromGoogle(e,calendarId){
  return {id:crypto.randomUUID(),title:e.summary||'Sans titre',destination:'google-personal',category:'pers',googleImported:true,googleOriginalColor:googleColorOf(e,calendarId),googleOriginalColorId:e.colorId||null,date:localDate(d),start:allDay?'00:00':String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0'),duration:Math.max(5,Math.round((end-d)/60000)),allDay,endDateExclusive:allDay?(e.end?.date||rawStart):null,priority:'Normale',notes:(e.description||'').replace(/\n\n\[Tempo ID: [^\]]+\]/g,''),photo:'',reminder:0};
 }
 
-let syncBusy=false;
-async function syncGoogle(){
- if(syncBusy)return;
+let googleOperations = Promise.resolve();
+function queueGoogleOperation(operation){
+ const pending = googleOperations.then(operation);
+ googleOperations = pending.catch(() => {});
+ return pending;
+}
+function syncGoogle(){
+ const calendarId = document.getElementById('googleCalendar').value;
+ return queueGoogleOperation(() => readGoogleEvents(calendarId));
+}
+document.getElementById('googleCalendar').addEventListener('change', () => {
+ localStorage.setItem(G_CAL_KEY, document.getElementById('googleCalendar').value);
+ void syncGoogle();
+});
+
+async function saveGoogleEvent(item){
+ if(!item.destination.startsWith('google'))return;
+ const selected = document.getElementById('googleCalendar').value;
+ const payload = googleEventFromItem(item);
+ const hash = JSON.stringify(payload);
+ const generation = googleGeneration;
+ try{
+  await queueGoogleOperation(async () => {
+   if(generation!==googleGeneration || !window.tempoGoogleLoggedIn?.())throw Error('Connecte Google dans les paramètres.');
+   const link = googleLinks[item.id];
+   const calendarId = link?.calendarId || selected;
+   if(!googleCalendars.some(calendar => calendar.id===calendarId))throw Error('Choisis un agenda Google modifiable dans les paramètres.');
+   if(hash===link?.localHash)return;
+   const eventsPath = '/calendars/'+encodeURIComponent(calendarId)+'/events';
+   let result;
+   if(link){
+    if(!link.etag)throw Error('Actualise l’agenda Google avant de modifier ce rendez-vous.');
+    const baseline = JSON.parse(link.localHash || '{}');
+    const changes = Object.fromEntries(Object.entries(payload).filter(([key,value]) =>
+     JSON.stringify(value)!==JSON.stringify(baseline[key])
+    ));
+    result = await gFetch(eventsPath+'/'+encodeURIComponent(link.eventId), {
+     method:'PATCH', headers:{'If-Match':link.etag}, body:JSON.stringify(changes)
+    });
+   }else{
+    // A stable Google ID makes a retry safe if the first response was lost.
+    const digest = await crypto.subtle.digest('SHA-256',new TextEncoder().encode(item.id));
+    const eventId = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2,'0')).join('');
+    try{
+     result = await gFetch(eventsPath, {method:'POST',body:JSON.stringify({...payload,id:eventId})});
+    }catch(error){
+     if(error.status!==409)throw error;
+     const existing = await gFetch(eventsPath+'/'+eventId);
+     if(existing.status==='cancelled' || existing.description!==payload.description ||
+        JSON.stringify(googleEventFromItem({...localFromGoogle(existing,calendarId),id:item.id}))!==hash){
+      throw Error('Un rendez-vous existe déjà dans Google. Vérifie-le avant de réessayer.');
+     }
+     result = existing;
+    }
+   }
+   googleLinks[item.id] = {calendarId,eventId:result.id,etag:result.etag,localHash:hash};
+   saveGoogleLinks();
+   gStatus('Rendez-vous enregistré dans Google Agenda.');
+  });
+ }catch(error){
+  const detail = error.status===412?'Le rendez-vous a changé dans Google depuis sa dernière lecture. Vérifie les deux versions.':error.message;
+  alert('Rendez-vous conservé dans Tempo. Google Agenda : '+detail);
+ }
+}
+async function readGoogleEvents(cal){
  if(!window.tempoGoogleLoggedIn?.())return gStatus('Connecte ton compte Tempo.');
  if(!googleToken||Date.now()>googleExpires-60000){try{await refreshGoogle()}catch(e){return gStatus('Google : '+e.message)}}
- const cal=document.getElementById('googleCalendar').value;
  if(!googleToken){gStatus('Connecte Google avant de synchroniser.');return;}
- if(cal!==TEMPO_TEST_CALENDAR){gStatus('Seul l’agenda de test est autorisé.');return;}
- localStorage.setItem(G_CAL_KEY,cal);
- if(syncBusy)return;syncBusy=true;
+ if(!googleCalendars.some(calendar => calendar.id===cal)){gStatus('Choisis un agenda Google dans les paramètres.');return;}
  gStatus('Synchronisation en cours…');
- let created=0,updated=0,imported=0,conflicts=0;
+ let imported=0;
  try{
   // Import a limited rolling window; do not delete local events based on missing remote results.
   const lower=new Date();lower.setMonth(lower.getMonth()-3);
@@ -111,35 +174,20 @@ async function syncGoogle(){
    const remoteEvent=byId.get(link.eventId);
    if(!local || !remoteEvent || remoteEvent.status==='cancelled')continue;
    if(!local.googleImported && !('googleOriginalColor' in local) && JSON.stringify(googleEventFromItem(local))===link.localHash)local.googleImported=true;
-   if(!local.googleImported)continue;
    if(JSON.stringify(googleEventFromItem(local))===link.localHash){
     const fresh=localFromGoogle(remoteEvent,cal);if(!fresh)continue;Object.assign(local,{title:fresh.title,date:fresh.date,start:fresh.start,duration:fresh.duration,allDay:fresh.allDay,endDateExclusive:fresh.endDateExclusive,notes:fresh.notes});
-    local.googleOriginalColor=googleColorOf(remoteEvent,cal);
-    local.googleOriginalColorId=remoteEvent.colorId||null;
+    if(local.googleImported){
+     local.googleOriginalColor=googleColorOf(remoteEvent,cal);
+     local.googleOriginalColorId=remoteEvent.colorId||null;
+    }
     // Keep original category for imported items; the Google color is rendered independently.
     link.etag=remoteEvent.etag;
     link.localHash=JSON.stringify(googleEventFromItem(local));
    }
   }
-  // Publish only items explicitly targeted to Google; do not upload internal tasks.
-  for(const i of []){
-   const link=googleLinks[i.id];
-   if(link&&link.calendarId!==cal)continue;
-   const payload=googleEventFromItem(i),hash=JSON.stringify(payload);
-   if(link){
-    if(hash===link.localHash)continue;
-    const server=byId.get(link.eventId)||await gFetch('/calendars/'+encodeURIComponent(cal)+'/events/'+encodeURIComponent(link.eventId));
-    if(server.etag!==link.etag){conflicts++;continue;}
-    const result=await gFetch('/calendars/'+encodeURIComponent(cal)+'/events/'+encodeURIComponent(link.eventId),{method:'PATCH',headers:{'If-Match':link.etag},body:JSON.stringify(payload)});
-    googleLinks[i.id]={calendarId:cal,eventId:result.id,etag:result.etag,localHash:hash};updated++;
-   }else{
-    const result=await gFetch('/calendars/'+encodeURIComponent(cal)+'/events',{method:'POST',body:JSON.stringify(payload)});
-    googleLinks[i.id]={calendarId:cal,eventId:result.id,etag:result.etag,localHash:hash};created++;
-   }
-  }
   saveGoogleLinks();persist();render();
-  gStatus(`Synchronisation terminée : ${created} créé(s), ${updated} modifié(s), ${imported} importé(s), ${conflicts} conflit(s) non écrasé(s). Lecture seule — agenda Tempo-test.`);
- }catch(e){saveGoogleLinks();persist();render();gStatus('Synchronisation interrompue : '+e.message+' — Les opérations déjà effectuées peuvent avoir été enregistrées.');}finally{syncBusy=false}
+  gStatus(`Agenda Google actualisé : ${imported} nouveau(x) rendez-vous.`);
+ }catch(e){saveGoogleLinks();persist();render();gStatus('Actualisation interrompue : '+e.message);}
 }
 async function disconnectGoogle(){try{await window.tempoGoogleCall({action:'disconnect'});window.tempoGoogleClear();gStatus('Autorisation Google révoquée pour ce compte Tempo.')}catch(e){gStatus(e.message)}}
 document.getElementById('googleClientId').value='210183003682-n1mkgqu3i5enpt47rkpmi780o16i1162.apps.googleusercontent.com';document.getElementById('googleClientId').readOnly=true;
