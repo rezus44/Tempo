@@ -15,7 +15,7 @@ let googleExpires=0,refreshInFlight=null,googleGeneration=0;
 async function acceptGoogleToken(result,generation){if(generation!==googleGeneration)throw Error('Connexion annulée');if(!result.access_token)throw Error('Jeton Google absent');googleToken=result.access_token;googleExpires=Date.now()+Number(result.expires_in||3600)*1000;}
 async function refreshGoogle(){if(!refreshInFlight){const generation=googleGeneration;refreshInFlight=(async()=>{await acceptGoogleToken(await window.tempoGoogleCall({action:'refresh'}),generation)})().finally(()=>refreshInFlight=null)}return refreshInFlight;}
 function connectGoogle(){
- if(!window.tempoGoogleCall||!window.tempoGoogleLoggedIn?.())return gStatus('Connecte d’abord ton compte Tempo.');
+ if(!window.tempoGoogleCall||!window.tempoGoogleLoggedIn?.()){openSettings('cloud');return;}
  if(!googleReady())return gStatus('Bibliothèque Google indisponible.');
  const clientId='210183003682-n1mkgqu3i5enpt47rkpmi780o16i1162.apps.googleusercontent.com';
  const generation=++googleGeneration;
@@ -43,6 +43,8 @@ async function gFetch(path,opts={}){
  return body;
 }
 async function loadGoogleCalendars(){
+ if(!window.tempoGoogleLoggedIn?.())return gStatus('Connecte d’abord ton compte Tempo avec le bouton ci-dessus.');
+ gStatus('Chargement des agendas Google…');
  try{
   const result=await gFetch('/users/me/calendarList?maxResults=250');
   googleCalendars=(result.items||[]).filter(c=>['owner','writer'].includes(c.accessRole));
@@ -142,7 +144,7 @@ async function saveGoogleEvent(item){
  }
 }
 async function readGoogleEvents(cal){
- if(!window.tempoGoogleLoggedIn?.())return gStatus('Connecte ton compte Tempo.');
+ if(!window.tempoGoogleLoggedIn?.())return gStatus('Connecte d’abord ton compte Tempo avec le bouton ci-dessus.');
  if(!googleToken||Date.now()>googleExpires-60000){try{await refreshGoogle()}catch(e){return gStatus('Google : '+e.message)}}
  if(!googleToken){gStatus('Connecte Google avant de synchroniser.');return;}
  if(!googleCalendars.some(calendar => calendar.id===cal)){gStatus('Choisis un agenda Google dans les paramètres.');return;}
@@ -189,5 +191,5 @@ async function readGoogleEvents(cal){
   gStatus(`Agenda Google actualisé : ${imported} nouveau(x) rendez-vous.`);
  }catch(e){saveGoogleLinks();persist();render();gStatus('Actualisation interrompue : '+e.message);}
 }
-async function disconnectGoogle(){try{await window.tempoGoogleCall({action:'disconnect'});window.tempoGoogleClear();gStatus('Autorisation Google révoquée pour ce compte Tempo.')}catch(e){gStatus(e.message)}}
+async function disconnectGoogle(){if(!window.tempoGoogleLoggedIn?.())return gStatus('Connecte d’abord ton compte Tempo avec le bouton ci-dessus.');try{await window.tempoGoogleCall({action:'disconnect'});window.tempoGoogleClear();gStatus('Autorisation Google révoquée pour ce compte Tempo.')}catch(e){gStatus(e.message)}}
 document.getElementById('googleClientId').value='210183003682-n1mkgqu3i5enpt47rkpmi780o16i1162.apps.googleusercontent.com';document.getElementById('googleClientId').readOnly=true;
