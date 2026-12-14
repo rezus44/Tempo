@@ -14,6 +14,8 @@ create table tempo_siri.receipts (
   payload_hash bytea not null,
   primary key(owner_id, request_id)
 );
+alter table tempo_siri.devices enable row level security;
+alter table tempo_siri.receipts enable row level security;
 revoke all on all tables in schema tempo_siri from public, anon, authenticated;
 
 -- Called with the public Supabase key. Enforce all permissions here even
