@@ -39,17 +39,10 @@ Le jeton est lisible dans le raccourci. Ne le partagez pas, limitez l’accès d
 
 1. Dans SQL Editor, exécuter une seule fois [siri.sql](supabase/siri.sql). Garder tempo_siri hors des schémas exposés. Le script transactionnel crée un registre privé et une fonction. Il ne modifie aucune ligne existante.
 2. Depuis la racine du dépôt, avec la CLI Supabase connectée, exécuter `supabase functions deploy siri-task --project-ref REF_TEST --no-verify-jwt` en remplaçant REF_TEST. Cette option ne concerne que cette fonction. Elle accepte un jeton opaque à la place du JWT utilisateur. Vérifier la disponibilité des variables automatiques SUPABASE_URL et SUPABASE_ANON_KEY. Aucune clé privilégiée n’est nécessaire. Ne pas journaliser les en-têtes ou le corps.
-3. Dans Authentication → Users, copier l’UUID du bon utilisateur. Remplacer UUID_DU_COMPTE et exécuter dans SQL Editor. Conserver l’ID pour la révocation et transférer le jeton une seule fois par un canal privé. Ne jamais le coller dans le code ou une URL.
+3. Pour un compte unique, installer une fois [siri-token.sql](supabase/siri-token.sql) après siri.sql. Dans un nouvel onglet SQL Editor avec le rôle postgres, lancer une seule fois la commande ci-dessous. Conserver id et token dans un gestionnaire de mots de passe. Le jeton ne sera plus consultable dans la table. La fonction refuse de créer un second jeton actif.
 
 ```sql
-with secret as materialized (
-  select encode(extensions.gen_random_bytes(32),'hex') as token
-), device as (
-  insert into tempo_siri.devices(owner_id,fingerprint)
-  select 'UUID_DU_COMPTE'::uuid, sha256(convert_to(token,'UTF8')) from secret
-  returning id
-)
-select id,token from device cross join secret;
+select * from tempo_siri.creer_jeton();
 ```
 
 Cette commande suppose pgcrypto installé dans extensions. Si nécessaire, activer pgcrypto depuis Database → Extensions dans le projet de test.
