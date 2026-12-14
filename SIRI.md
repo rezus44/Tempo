@@ -1,0 +1,69 @@
+# Créer une tâche Tempo avec Siri
+
+## Sur l’iPhone
+
+Il faut une connexion Internet, l’adresse HTTPS de la fonction et un jeton personnel fourni lors de la configuration Supabase ci-dessous. Ouvrez Tempo sur le même compte et synchronisez une première fois. Utilisez l’heure locale du planning.
+
+Dans **Raccourcis**, touchez **+** et nommez le raccourci **Ajouter dans Tempo**. Ajoutez les actions suivantes. Touchez chaque résultat pour renommer sa variable. Les libellés peuvent varier selon iOS.
+
+1. **Dicter du texte** en français pour le titre. Nommez le résultat Titre.
+2. **Demander une entrée** de type **Date et heure**, avec la question « Quand ? ». Par exemple, dites « demain à quatorze heures ». Ajoutez deux actions **Formater la date** sur cette même entrée, en format personnalisé, avec respectivement `yyyy-MM-dd` (Jour) et `HH:mm` (Heure).
+3. **Demander une entrée** de type **Nombre** pour les minutes (5 à 1440, par multiples de 5). Nommez le résultat Minutes.
+4. **Demander une entrée** de type **Texte** pour la typologie. Dites son nom exact dans Tempo, par exemple « Professionnel ». Nommez le résultat Type.
+5. **Choisir dans le menu** entre « Sans échéance » (action **Texte** vide) et « Avec échéance » (**Demander une entrée** de type Date puis **Formater la date** en `yyyy-MM-dd`). Nommez le résultat du menu Échéance.
+6. Dans **Texte**, insérez les variables avec le sélecteur, chacune sur sa propre ligne, dans cet ordre — Titre, Jour, Heure, Minutes, Type, Échéance. Utilisez **Générer le hachage** en SHA-256 sur ce texte. Nommez le résultat Identifiant.
+7. **Choisir dans le menu** avec la question « Enregistrer [Titre] le [Jour] à [Heure], [Minutes] minutes, [Type], échéance [Échéance] ? ». Insérez les variables. Dans **Annuler**, ajoutez **Arrêter ce raccourci**. Placez les deux actions suivantes uniquement dans **Enregistrer**.
+8. **Obtenir le contenu de l’URL** à l’adresse fournie, méthode **POST**. Dans En-têtes, ajoutez `x-tempo-token` avec le jeton personnel. Choisissez un corps **JSON** et ajoutez les champs du tableau.
+9. **Énoncer le texte** avec la valeur du champ `message` de la réponse (action **Obtenir la valeur du dictionnaire** si nécessaire).
+
+| Champ | Type iOS | Valeur |
+|---|---|---|
+| requestId | Texte | Identifiant |
+| title | Texte | Titre |
+| date | Texte | Jour |
+| start | Texte | Heure |
+| duration | Nombre | Minutes |
+| category | Texte | Type |
+| dueDate | Texte | Échéance ou texte vide |
+| confirmed | Booléen | Oui |
+
+Dites **« Siri, Ajouter dans Tempo »**. La dictée est guidée, champ par champ. Au premier essai, autorisez le micro et l’accès au domaine Supabase. Vérifiez le récapitulatif avant de dire « Enregistrer ». Selon iOS, certains choix peuvent nécessiter de toucher l’écran.
+
+En cas de réponse incertaine, vérifiez Tempo puis répétez exactement les mêmes valeurs. Ce raccourci traite deux saisies identiques comme une seule demande, même après suppression. Pour créer volontairement une deuxième tâche identique, ajoutez un suffixe distinct au texte de l’étape 6 avant le hachage. Une dictée modifiée donne un autre identifiant.
+
+Le jeton est lisible dans le raccourci. Ne le partagez pas, limitez l’accès depuis l’écran verrouillé et vérifiez la synchronisation iCloud des raccourcis. Révoquez-le en cas de perte. Aucun service d’IA payant n’est requis.
+
+## Administration Supabase
+
+**Préparation uniquement. Attendre la validation avant toute opération en production.** Tester d’abord sur un projet isolé avec le schéma Tempo. Vérifier les colonnes utilisées par cloud.js dans tempo_items et tempo_settings, les propriétaires UUID liés à auth.users, les données JSON et les politiques RLS existantes. Vérifier que le compte a synchronisé ses typologies dans tempo_settings.data.categories.
+
+1. Dans SQL Editor, exécuter une seule fois [siri.sql](supabase/siri.sql). Garder tempo_siri hors des schémas exposés. Le script transactionnel crée un registre privé et une fonction. Il ne modifie aucune ligne existante.
+2. Depuis la racine du dépôt, avec la CLI Supabase connectée, exécuter `supabase functions deploy siri-task --project-ref REF_TEST --no-verify-jwt` en remplaçant REF_TEST. Cette option ne concerne que cette fonction. Elle accepte un jeton opaque à la place du JWT utilisateur. Vérifier la disponibilité des variables automatiques SUPABASE_URL et SUPABASE_ANON_KEY. Aucune clé privilégiée n’est nécessaire. Ne pas journaliser les en-têtes ou le corps.
+3. Dans Authentication → Users, copier l’UUID du bon utilisateur. Remplacer UUID_DU_COMPTE et exécuter dans SQL Editor. Conserver l’ID pour la révocation et transférer le jeton une seule fois par un canal privé. Ne jamais le coller dans le code ou une URL.
+
+```sql
+with secret as materialized (
+  select encode(extensions.gen_random_bytes(32),'hex') as token
+), device as (
+  insert into tempo_siri.devices(owner_id,fingerprint)
+  select 'UUID_DU_COMPTE'::uuid, sha256(convert_to(token,'UTF8')) from secret
+  returning id
+)
+select id,token from device cross join secret;
+```
+
+Cette commande suppose pgcrypto installé dans extensions. Si nécessaire, activer pgcrypto depuis Database → Extensions dans le projet de test.
+
+4. Fournir l’adresse `https://REF_TEST.supabase.co/functions/v1/siri-task`. Vérifier une annulation, puis une création depuis l’iPhone et sa visibilité sur un second appareil connecté au même compte, application visible (cycle de cinq secondes ou bouton Synchroniser). Répéter la demande et vérifier qu’une seule tâche existe. Vérifier enfin la révocation.
+
+```sql
+update tempo_siri.devices set revoked_at=now() where id='UUID_DU_JETON'::uuid;
+```
+
+La confirmation est assurée par le menu iOS. Le serveur impose le booléen mais ne peut pas prouver une intervention humaine. Le jeton autorise uniquement la création interne pour son propriétaire. Même un appel direct à la fonction SQL via PostgREST est soumis aux mêmes contrôles. Les empreintes des demandes sont conservées pour bloquer les répétitions. Une nouvelle demande utilisant un identifiant existant avec des champs différents reçoit une erreur 409.
+
+Pour désactiver l’accès sans supprimer de tâches, révoquer les jetons et retirer le droit avec `revoke execute on function public.siri_create_task(jsonb) from anon;` puis retirer la fonction Edge.
+
+## Tests locaux
+
+Avec Node 24, lancer `npm ci --prefix tests` puis `node tests/siri.mjs`. PGlite exécute le SQL sur un schéma minimal en mémoire. Le test appelle le gestionnaire HTTP avec un transport PostgREST simulé. Il reste à vérifier la passerelle Supabase, le schéma réel, Siri et la synchronisation sur appareils en environnement de test.
