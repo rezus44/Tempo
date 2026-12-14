@@ -25,12 +25,20 @@ async function rpc(input, secret=token) {
   await db.query("select set_config('request.headers',$1,false)",[JSON.stringify({"x-tempo-token":secret})]);
   return (await db.query("select public.siri_create_task($1::jsonb) result",[JSON.stringify(input)])).rows[0].result;
 }
-async function call(input, secret=token, send=async (_,options)=>{
+async function result(input, secret=token, send=async (_,options)=>{
   assert.equal(options.headers.apikey,"anon");
   return Response.json(await rpc(JSON.parse(options.body).task,options.headers["x-tempo-token"]));
 }) {
   const request = new Request("https://example.test",{method:"POST",headers:{"x-tempo-token":secret},body:JSON.stringify(input)});
-  return (await (await handle(request,"https://example.test","anon",send)).json()).code;
+  return (await handle(request,"https://example.test","anon",send)).json();
+}
+async function call(...args) {
+  return (await result(...args)).code;
+}
+for (const [field,value] of Object.entries({requestId:"short",title:"",date:"2027-02-29",start:"2 pm",duration:"30 minutes",category:null,dueDate:"31/12/26"})) {
+  const response = await result({...task,[field]:value});
+  assert.equal(response.code,"invalid");
+  assert.ok(response.message.includes(field));
 }
 await assert.rejects(db.query("select * from tempo_siri.devices"), /permission denied/);
 assert.equal(await call(task,"bad"),"unauthorized");
@@ -44,6 +52,11 @@ assert.equal(await call({...task,category:"Autre"}),"category");
 assert.equal(await call(task,token,()=>{throw Error()}),"unavailable");
 assert.equal(await call(task),"created");
 assert.equal(await call(task),"duplicate");
+assert.equal(await call({...task,duration:"030"}),"duplicate");
+assert.equal(await call({...task,requestId:task.requestId+"3",dueDate:null,duration:"30"},token,async (_,options)=>{
+  const t=JSON.parse(options.body).task;
+  return Response.json(t.dueDate==="" && t.duration===30 ? "duplicate" : "invalid");
+}),"duplicate");
 assert.equal(await call({...task,title:"Autre"}),"conflict");
 await db.exec("reset role");
 const {rows} = await db.query("select tempo_items.* from tempo_items join tempo_settings using(user_id)");
@@ -54,6 +67,11 @@ assert.equal(rows[0].data.category,"pers");
 assert.equal(rows[0].data.dueDate,task.dueDate);
 await db.exec("update tempo_items set deleted=true; set role anon");
 assert.equal(await call(task),"duplicate");
+assert.equal(await call({...task,duration:"030"}),"duplicate");
+assert.equal(await call({...task,requestId:task.requestId+"3",dueDate:null,duration:"30"},token,async (_,options)=>{
+  const t=JSON.parse(options.body).task;
+  return Response.json(t.dueDate==="" && t.duration===30 ? "duplicate" : "invalid");
+}),"duplicate");
 assert.equal(await call({...task,requestId:task.requestId+"2",dueDate:undefined}),"created");
 await db.exec("reset role; update tempo_siri.devices set revoked_at=now(); set role anon");
 assert.equal(await call(task),"unauthorized");
