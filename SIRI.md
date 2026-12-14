@@ -62,7 +62,15 @@ update tempo_siri.devices set revoked_at=now() where id='UUID_DU_JETON'::uuid;
 
 La confirmation est assurée par le menu iOS. Le serveur impose le booléen mais ne peut pas prouver une intervention humaine. Le jeton autorise uniquement la création interne pour son propriétaire. Même un appel direct à la fonction SQL via PostgREST est soumis aux mêmes contrôles. Les empreintes des demandes sont conservées pour bloquer les répétitions. Une nouvelle demande utilisant un identifiant existant avec des champs différents reçoit une erreur 409.
 
-Pour désactiver l’accès sans supprimer de tâches, révoquer les jetons et retirer le droit avec `revoke execute on function public.siri_create_task(jsonb) from anon;` puis retirer la fonction Edge.
+## Retour à Tempo sans Siri
+
+Avant installation, vérifier que ni la fonction Edge `siri-task` ni la fonction SQL `public.siri_create_task(jsonb)` ni le schéma `tempo_siri` ne sont déjà utilisés. En cas de conflit, interrompre l’installation. Conserver la version actuelle de l’application. Aucun changement du site n’est nécessaire.
+
+1. Dans SQL Editor du projet concerné, exécuter [siri-disable.sql](supabase/siri-disable.sql). Ce script coupe l’accès et révoque tous les jetons Siri. Les tâches, les réglages et les empreintes des demandes restent en place.
+2. Vérifier que `select has_function_privilege('anon','public.siri_create_task(jsonb)','EXECUTE');` renvoie `false`. Supprimer uniquement la fonction Edge ajoutée avec `supabase functions delete siri-task --project-ref REF_TEST` après vérification de la référence du projet.
+3. Désactiver le raccourci. Contrôler la synchronisation habituelle de Tempo. Les tâches créées avant l’arrêt restent visibles. Pour distinguer les essais, préfixer leur titre par « Test Siri » et les supprimer individuellement depuis Tempo si nécessaire.
+
+Pour réactiver, redéployer la fonction Edge, exécuter `grant execute on function public.siri_create_task(jsonb) to anon;` et émettre un nouveau jeton. Ne pas rejouer le script d’installation.
 
 ## Tests locaux
 
