@@ -67,3 +67,7 @@ Pour réactiver, redéployer la fonction Edge, exécuter `grant execute on funct
 ## Tests locaux
 
 Avec Node 24, lancer `npm ci --prefix tests` puis `node tests/fr.mjs` et `node tests/siri.mjs`. PGlite exécute le SQL sur un schéma minimal en mémoire. Le test appelle le gestionnaire HTTP avec un transport PostgREST simulé. Il reste à vérifier la passerelle Supabase, le schéma réel, Siri et la synchronisation sur appareils en environnement de test.
+
+## Bilan hebdomadaire
+
+[Configurer la notification du lundi à 8 h sur iPhone](BILAN.md) avec un jeton de lecture distinct.
