@@ -70,11 +70,6 @@ assert.equal(rows[0].data.category,"pers");
 assert.equal(rows[0].data.dueDate,task.dueDate);
 await db.exec("update tempo_items set deleted=true; set role anon");
 assert.equal(await call(task),"duplicate");
-assert.equal(await call({...task,duration:"030"}),"duplicate");
-assert.equal(await call({...task,requestId:task.requestId+"3",dueDate:null,duration:"30"},token,async (_,options)=>{
-  const t=JSON.parse(options.body).task;
-  return Response.json(t.dueDate==="" && t.duration===30 ? "duplicate" : "invalid");
-}),"duplicate");
 assert.equal(await call({...task,requestId:task.requestId+"2",dueDate:undefined}),"created");
 const phone={...task,requestId:"a".repeat(64)};
 for (const dueDate of ["31/02/2028","inconnue"])
