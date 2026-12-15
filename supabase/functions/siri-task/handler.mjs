@@ -1,3 +1,5 @@
+import { normalize } from "./fr.mjs";
+
 const outcomes = new Map([
   ["created", [201, "Tâche créée dans Tempo."]],
   ["duplicate", [200, "Demande déjà enregistrée."]],
@@ -20,7 +22,7 @@ function invalidMessage(t) {
     return "Champ requestId incorrect. Sélectionnez le résultat du hachage SHA256.";
   if (typeof t.title !== "string" || !t.title.trim() || t.title.trim().length > 200 || /[\x00-\x1f\x7f<>]/.test(t.title))
     return "Champ title incorrect. Dictez un titre de 1 à 200 caractères sur une ligne, sans chevrons.";
-  if (!dateOK(t.date)) return "Champ date incorrect. Utilisez la date de début au format yyyy-MM-dd.";
+  if (!dateOK(t.date)) return "Champ date incorrect. Vérifiez que la clé date contient DateDebut au format yyyy-MM-dd.";
   if (typeof t.start !== "string" || !/^([01]\d|2[0-3]):[0-5]\d$/.test(t.start))
     return "Champ start incorrect. Utilisez l’heure de début au format HH:mm, par exemple 14:00.";
   if (!Number.isInteger(t.duration) || t.duration < 5 || t.duration > 1440 || t.duration % 5)
@@ -28,7 +30,7 @@ function invalidMessage(t) {
   if (typeof t.category !== "string" || !t.category.trim())
     return "Champ category incorrect. Sélectionnez la réponse à la question sur la typologie.";
   if (t.dueDate !== undefined && t.dueDate !== "" && !dateOK(t.dueDate))
-    return "Champ dueDate incorrect. Laissez le texte vide ou utilisez une échéance au format yyyy-MM-dd.";
+    return "Champ dueDate incorrect. Dites aucune ou une date complète avec l’année.";
   return "Vérifiez les noms des huit champs JSON et retirez tout champ supplémentaire.";
 }
 
@@ -53,10 +55,7 @@ export async function handle(request, url, key, send = fetch) {
     return reply("invalid", "Corps de la requête illisible. Sélectionnez JSON.");
   }
   if (task?.confirmed !== true) return reply("unconfirmed");
-  // Shortcuts can send minutes as text and an empty menu result as null.
-  if (typeof task.duration === "string" && /^[0-9]{1,4}$/.test(task.duration.trim()))
-    task.duration = Number(task.duration);
-  if (task.dueDate === null) task.dueDate = "";
+  normalize(task);
   try {
     const response = await send(url + "/rest/v1/rpc/siri_create_task", {
       method: "POST",

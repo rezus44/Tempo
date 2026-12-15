@@ -8,11 +8,12 @@ Dans **Raccourcis**, touchez **+** et nommez le raccourci **Ajouter dans Tempo**
 
 1. **Dicter du texte** en français pour le titre. Nommez le résultat Titre.
 2. **Demander une entrée** de type **Date et heure**, avec la question « Quand ? ». Par exemple, dites « demain à quatorze heures ». Ajoutez deux actions **Formater la date** sur cette même entrée, en format personnalisé, avec respectivement `yyyy-MM-dd` (Jour) et `HH:mm` (Heure).
-3. **Demander une entrée** de type **Nombre** pour les minutes (5 à 1440, par multiples de 5). Nommez le résultat Minutes.
+   Pour éviter de confondre les deux résultats, placez **Définir la variable** juste sous chaque formatage et nommez les variables DateDebut (Jour) et HeureDebut (Heure). Utilisez-les dans le récapitulatif et le JSON. Les dates françaises comme `15/03/2028` ou « 15 mars 2028 » sont aussi reconnues.
+3. **Demander une entrée** de type **Texte** avec « Quelle durée ? ». Dites « 30 minutes », « une demi-heure », « un quart d’heure », « 1 h 30 » ou « une heure et demie ». Nommez le résultat Durée. Tempo accepte de 5 à 1440 minutes par multiples de 5.
 4. **Demander une entrée** de type **Texte** pour la typologie. Dites son nom exact dans Tempo, par exemple « Professionnel ». Nommez le résultat Type.
-5. **Choisir dans le menu** entre « Sans échéance » (action **Texte** vide) et « Avec échéance » (**Demander une entrée** de type Date puis **Formater la date** en `yyyy-MM-dd`). Nommez le résultat du menu Échéance.
-6. Dans **Texte**, insérez les variables avec le sélecteur, chacune sur sa propre ligne, dans cet ordre — Titre, Jour, Heure, Minutes, Type, Échéance. Utilisez **Générer le hachage** en SHA-256 sur ce texte. Nommez le résultat Identifiant.
-7. **Choisir dans le menu** avec la question « Enregistrer [Titre] le [Jour] à [Heure], [Minutes] minutes, [Type], échéance [Échéance] ? ». Insérez les variables. Dans **Annuler**, ajoutez **Arrêter ce raccourci**. Placez les deux actions suivantes uniquement dans **Enregistrer**.
+5. **Demander une entrée** de type **Texte** avec « Quelle échéance ? Dites aucune ou une date complète avec l’année. » Nommez la réponse Échéance. Dites « aucune » ou « le 15 mars 2028 ». Pour une échéance relative comme « demain », utilisez la reconnaissance de dates de l’iPhone puis formatez en `yyyy-MM-dd` avant envoi. Le serveur ne devine pas le fuseau horaire.
+6. Dans **Texte**, insérez les variables avec le sélecteur, chacune sur sa propre ligne, dans cet ordre — Titre, Jour, Heure, Durée, Type, Échéance. Utilisez **Générer le hachage** en SHA-256 sur ce texte. Nommez le résultat Identifiant.
+7. **Choisir dans le menu** avec la question « Enregistrer [Titre] le [Jour] à [Heure], [Durée], [Type], échéance [Échéance] ? ». Insérez les variables. Dans **Annuler**, ajoutez **Arrêter ce raccourci**. Placez les deux actions suivantes uniquement dans **Enregistrer**.
 8. **Obtenir le contenu de l’URL** à l’adresse fournie, méthode **POST**. Dans En-têtes, ajoutez `x-tempo-token` avec le jeton personnel. Choisissez un corps **JSON** et ajoutez les champs du tableau.
 9. **Énoncer le texte** avec la valeur du champ `message` de la réponse (action **Obtenir la valeur du dictionnaire** si nécessaire).
 
@@ -22,7 +23,7 @@ Dans **Raccourcis**, touchez **+** et nommez le raccourci **Ajouter dans Tempo**
 | title | Texte | Titre |
 | date | Texte | Jour |
 | start | Texte | Heure |
-| duration | Nombre | Minutes |
+| duration | Texte | Durée |
 | category | Texte | Type |
 | dueDate | Texte | Échéance ou texte vide |
 | confirmed | Booléen | Oui |
@@ -67,4 +68,4 @@ Pour réactiver, redéployer la fonction Edge, exécuter `grant execute on funct
 
 ## Tests locaux
 
-Avec Node 24, lancer `npm ci --prefix tests` puis `node tests/siri.mjs`. PGlite exécute le SQL sur un schéma minimal en mémoire. Le test appelle le gestionnaire HTTP avec un transport PostgREST simulé. Il reste à vérifier la passerelle Supabase, le schéma réel, Siri et la synchronisation sur appareils en environnement de test.
+Avec Node 24, lancer `npm ci --prefix tests` puis `node tests/fr.mjs` et `node tests/siri.mjs`. PGlite exécute le SQL sur un schéma minimal en mémoire. Le test appelle le gestionnaire HTTP avec un transport PostgREST simulé. Il reste à vérifier la passerelle Supabase, le schéma réel, Siri et la synchronisation sur appareils en environnement de test.

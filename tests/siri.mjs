@@ -35,7 +35,7 @@ async function result(input, secret=token, send=async (_,options)=>{
 async function call(...args) {
   return (await result(...args)).code;
 }
-for (const [field,value] of Object.entries({requestId:"short",title:"",date:"2027-02-29",start:"2 pm",duration:"30 minutes",category:null,dueDate:"31/12/26"})) {
+for (const [field,value] of Object.entries({requestId:"short",title:"",date:"2027-02-29",start:"2 pm",duration:"30 secondes",category:null,dueDate:"31/12/26"})) {
   const response = await result({...task,[field]:value});
   assert.equal(response.code,"invalid");
   assert.ok(response.message.includes(field));
@@ -51,6 +51,9 @@ for (const patch of [{date:"2027-02-29"},{dueDate:"2026-04-31"},{duration:7},{du
 assert.equal(await call({...task,category:"Autre"}),"category");
 assert.equal(await call(task,token,()=>{throw Error()}),"unavailable");
 assert.equal(await call(task),"created");
+for (const duration of ["30 minutes","trente minutes","une demi-heure","30 min"]) {
+  assert.equal(await call({...task,date:"29/02/2028",start:"9 h 30",dueDate:"le 1 mars 2028",duration}),"duplicate");
+}
 assert.equal(await call(task),"duplicate");
 assert.equal(await call({...task,duration:"030"}),"duplicate");
 assert.equal(await call({...task,requestId:task.requestId+"3",dueDate:null,duration:"30"},token,async (_,options)=>{
