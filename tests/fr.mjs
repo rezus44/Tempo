@@ -15,3 +15,12 @@ for (const dueDate of ["Aucune.","non","sans échéance","",null]) {
   assert.deepEqual(task,{duration:30,date:"2028-02-03",start:"09:05",dueDate:""});
 }
 console.log("OK français");
+for (const [voice,expected] of Object.entries({
+  "Aujourd’hui":"2026-12-31","demain":"2027-01-01","Après-demain.":"2027-01-02",
+  "vendredi prochain":"2027-01-01","jeudi":"2027-01-07","le 25 décembre":"2027-12-25",
+  "31/12":"2026-12-31","le 1er janvier":"2027-01-01","le 15 février 2028":"2028-02-15"
+})) {
+  const task={dueDate:voice};
+  normalize(task,new Date("2026-12-30T23:30:00Z"));
+  assert.equal(task.dueDate,expected,voice);
+}

@@ -76,7 +76,18 @@ assert.equal(await call({...task,requestId:task.requestId+"3",dueDate:null,durat
   return Response.json(t.dueDate==="" && t.duration===30 ? "duplicate" : "invalid");
 }),"duplicate");
 assert.equal(await call({...task,requestId:task.requestId+"2",dueDate:undefined}),"created");
+const phone={...task,requestId:"a".repeat(64)};
+for (const dueDate of [null,undefined,""," ","31/02/2028","inconnue"])
+  assert.equal(await call({...phone,dueDate}),"invalid");
+const saved=await result({...phone,dueDate:"le 15 février 2028"});
+assert.equal(saved.code,"created");
+assert.match(saved.message,/15\/02\/2028/);
+assert.equal(await call({...phone,dueDate:"15/02/2028"}),"duplicate");
+assert.match((await result({...phone,requestId:"c".repeat(64),dueDate:"aucune"})).message,/Sans échéance/);
+await db.exec("reset role");
+assert.equal((await db.query("select count(*)::int n from tempo_items where data->>'dueDate'='2028-02-15'")).rows[0].n,1);
 await db.exec("reset role; update tempo_siri.devices set revoked_at=now(); set role anon");
 assert.equal(await call(task),"unauthorized");
+await db.exec("reset role");
 await db.close();
 console.log("OK Siri");

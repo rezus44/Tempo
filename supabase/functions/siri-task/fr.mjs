@@ -47,12 +47,41 @@ function date(value, optional = false) {
   return value.trim();
 }
 
-export function normalize(task) {
+export function normalize(task, now = new Date()) {
   task.duration = minutes(task.duration);
   task.date = date(task.date);
-  if (Object.hasOwn(task,"dueDate")) task.dueDate = date(task.dueDate,true);
+  if (Object.hasOwn(task,"dueDate")) task.dueDate = deadline(task.dueDate,now);
   if (typeof task.start === "string") {
     const time = /^(\d{1,2})\s*[:h]\s*(\d{2})$/i.exec(task.start.trim());
     if (time) task.start = pad(time[1])+":"+time[2];
   }
+}
+
+// Relative deadlines refer to the day of dictation in metropolitan France.
+// Do calendar arithmetic on UTC dates to avoid daylight-saving shifts.
+const paris = new Intl.DateTimeFormat("sv-SE", {
+  timeZone:"Europe/Paris", year:"numeric", month:"2-digit", day:"2-digit"
+});
+const days = "dimanche lundi mardi mercredi jeudi vendredi samedi".split(" ");
+const offsets = new Map([["aujourd'hui",0],["demain",1],["apres-demain",2],["apres demain",2]]);
+
+function deadline(value, now) {
+  if (typeof value !== "string") return date(value,true);
+  const s = words(value).replace(/^le /,"").replace(/^1er /,"1 ");
+  const today = paris.format(now);
+  const day = new Date(today+"T00:00:00Z");
+  const weekday = days.indexOf(s.replace(/ prochain$/,""));
+  if (weekday >= 0 || offsets.has(s)) {
+    const delta = weekday >= 0 ? (weekday-day.getUTCDay()+7)%7 || 7 : offsets.get(s);
+    day.setUTCDate(day.getUTCDate()+delta);
+    return day.toISOString().slice(0,10);
+  }
+  const short = /^(\d{1,2})(?:\/(\d{1,2})| ([a-z]+))$/.exec(s);
+  if (short && (short[2] || months.includes(short[3]))) {
+    const suffix = "-"+pad(short[2] || months.indexOf(short[3])+1)+"-"+pad(short[1]);
+    let year = day.getUTCFullYear();
+    if (year+suffix < today) year++;
+    return year+suffix; // SQL checks leap years and invalid dates.
+  }
+  return date(s,true);
 }

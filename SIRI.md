@@ -11,7 +11,9 @@ Dans **Raccourcis**, touchez **+** et nommez le raccourci **Ajouter dans Tempo**
    Pour éviter de confondre les deux résultats, placez **Définir la variable** juste sous chaque formatage et nommez les variables DateDebut (Jour) et HeureDebut (Heure). Utilisez-les dans le récapitulatif et le JSON. Les dates françaises comme `15/03/2028` ou « 15 mars 2028 » sont aussi reconnues.
 3. **Demander une entrée** de type **Texte** avec « Quelle durée ? ». Dites « 30 minutes », « une demi-heure », « un quart d’heure », « 1 h 30 » ou « une heure et demie ». Nommez le résultat Durée. Tempo accepte de 5 à 1440 minutes par multiples de 5.
 4. **Demander une entrée** de type **Texte** pour la typologie. Dites son nom exact dans Tempo, par exemple « Professionnel ». Nommez le résultat Type.
-5. **Demander une entrée** de type **Texte** avec « Quelle échéance ? Dites aucune ou une date complète avec l’année. » Nommez la réponse Échéance. Dites « aucune » ou « le 15 mars 2028 ». Pour une échéance relative comme « demain », utilisez la reconnaissance de dates de l’iPhone puis formatez en `yyyy-MM-dd` avant envoi. Le serveur ne devine pas le fuseau horaire.
+5. **Demander une entrée** de type **Texte** avec « Quelle échéance ? Dites aucune ou une date. » Utilisez **Définir la variable** pour affecter cette réponse à Echeance. Sélectionnez cette même variable dans le récapitulatif et dans le champ texte `dueDate`. Avec un identifiant SHA-256, une réponse vide bloque la création. Dites « aucune » pour une tâche sans échéance.
+
+   « Demain » et « après-demain » se calculent à partir du jour de l’envoi à Paris. « Vendredi » ou « vendredi prochain » désigne le premier vendredi strictement après ce jour. Pour « le 25 décembre », Tempo utilise cette année si la date n’est pas passée, sinon l’année suivante. Pour éviter toute ambiguïté en voyage ou à minuit, indiquez une date complète comme « le 15 mars 2028 ». La confirmation de création annonce la date enregistrée.
 6. Dans **Texte**, insérez les variables avec le sélecteur, chacune sur sa propre ligne, dans cet ordre — Titre, Jour, Heure, Durée, Type, Échéance. Utilisez **Générer le hachage** en SHA-256 sur ce texte. Nommez le résultat Identifiant.
 7. **Choisir dans le menu** avec la question « Enregistrer [Titre] le [Jour] à [Heure], [Durée], [Type], échéance [Échéance] ? ». Insérez les variables. Dans **Annuler**, ajoutez **Arrêter ce raccourci**. Placez les deux actions suivantes uniquement dans **Enregistrer**.
 8. **Obtenir le contenu de l’URL** à l’adresse fournie, méthode **POST**. Dans En-têtes, ajoutez `x-tempo-token` avec le jeton personnel. Choisissez un corps **JSON** et ajoutez les champs du tableau.
@@ -25,7 +27,7 @@ Dans **Raccourcis**, touchez **+** et nommez le raccourci **Ajouter dans Tempo**
 | start | Texte | Heure |
 | duration | Texte | Durée |
 | category | Texte | Type |
-| dueDate | Texte | Échéance ou texte vide |
+| dueDate | Texte | Echeance (date ou « aucune ») |
 | confirmed | Booléen | Oui |
 
 Dites **« Siri, Ajouter dans Tempo »**. La dictée est guidée, champ par champ. Au premier essai, autorisez le micro et l’accès au domaine Supabase. Vérifiez le récapitulatif avant de dire « Enregistrer ». Selon iOS, certains choix peuvent nécessiter de toucher l’écran.
