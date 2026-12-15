@@ -77,13 +77,16 @@ assert.equal(await call({...task,requestId:task.requestId+"3",dueDate:null,durat
 }),"duplicate");
 assert.equal(await call({...task,requestId:task.requestId+"2",dueDate:undefined}),"created");
 const phone={...task,requestId:"a".repeat(64)};
-for (const dueDate of [null,undefined,""," ","31/02/2028","inconnue"])
+for (const dueDate of ["31/02/2028","inconnue"])
   assert.equal(await call({...phone,dueDate}),"invalid");
 const saved=await result({...phone,dueDate:"le 15 février 2028"});
 assert.equal(saved.code,"created");
 assert.match(saved.message,/15\/02\/2028/);
 assert.equal(await call({...phone,dueDate:"15/02/2028"}),"duplicate");
-assert.match((await result({...phone,requestId:"c".repeat(64),dueDate:"aucune"})).message,/Sans échéance/);
+const simple = {...phone,requestId:"c".repeat(64)};
+delete simple.dueDate;
+assert.deepEqual(await result(simple),{code:"created",message:"Tâche créée dans Tempo."});
+assert.equal(await call(simple),"duplicate");
 await db.exec("reset role");
 assert.equal((await db.query("select count(*)::int n from tempo_items where data->>'dueDate'='2028-02-15'")).rows[0].n,1);
 await db.exec("reset role; update tempo_siri.devices set revoked_at=now(); set role anon");

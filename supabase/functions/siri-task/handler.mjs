@@ -31,7 +31,7 @@ function invalidMessage(t) {
     return "Champ category incorrect. Sélectionnez la réponse à la question sur la typologie.";
   if (t.dueDate !== undefined && t.dueDate !== "" && !dateOK(t.dueDate))
     return "Champ dueDate incorrect. Dites aucune ou une date complète avec l’année.";
-  return "Vérifiez les noms des huit champs JSON et retirez tout champ supplémentaire.";
+  return "Vérifiez les noms des champs JSON et retirez tout champ supplémentaire.";
 }
 
 function reply(code, detail) {
@@ -55,11 +55,6 @@ export async function handle(request, url, key, send = fetch) {
     return reply("invalid", "Corps de la requête illisible. Sélectionnez JSON.");
   }
   if (task?.confirmed !== true) return reply("unconfirmed");
-  // The guided iPhone shortcut uses SHA256 and asks for an explicit answer.
-  // Keep the optional field for clients with other request ID formats.
-  if (/^[0-9a-f]{64}$/i.test(task.requestId) &&
-      (task.dueDate == null || (typeof task.dueDate === "string" && !task.dueDate.trim())))
-    return reply("invalid", "Échéance absente. Reliez dueDate à la réponse sur l’échéance. Dites aucune pour ne pas en fixer.");
   normalize(task);
   try {
     const response = await send(url + "/rest/v1/rpc/siri_create_task", {
@@ -70,8 +65,8 @@ export async function handle(request, url, key, send = fetch) {
     });
     const code = response.ok && await response.json();
     if (code === "invalid") return reply(code, invalidMessage(task));
-    if (code === "created") {
-      const due = task.dueDate ? "Échéance le " + task.dueDate.split("-").reverse().join("/") : "Sans échéance";
+    if (code === "created" && task.dueDate) {
+      const due = "Échéance le " + task.dueDate.split("-").reverse().join("/");
       return reply(code, "Tâche créée dans Tempo. " + due + ".");
     }
     if (outcomes.has(code)) return reply(code);
