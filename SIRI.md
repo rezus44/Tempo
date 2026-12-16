@@ -1,3 +1,5 @@
+> **Nouvelle dictée en une phrase** — Voir [le guide iPhone](DICTEE-IPHONE.md). Les instructions ci-dessous concernent le raccourci historique par jeton, qui reste compatible.
+
 # Créer une tâche Tempo avec Siri
 
 ## Sur l’iPhone

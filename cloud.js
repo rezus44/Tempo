@@ -368,6 +368,34 @@
       }
     }
   }
+  window.voiceUser = async () => {
+    if (!user || !navigator.onLine) throw Error("Connectez votre compte Tempo et vérifiez Internet.");
+    const { data, error } = await db.auth.getUser();
+    if (error || !user || data.user?.id !== user.id)
+      throw Error("Session Tempo expirée. Reconnectez-vous.");
+    const settings = await db.from("tempo_settings").select("data").eq("user_id", user.id).maybeSingle();
+    fail(settings.error);
+    if (!user || user.id !== data.user.id) throw Error("Compte déconnecté.");
+    if (settings.data?.data?.notifications?.siri?.enabled === false)
+      throw Error("Dictée désactivée sur ce compte.");
+    return data.user.id;
+  };
+  window.insertVoiceTask = async (item, uid) => {
+    if (user?.id !== uid || !validItem(item) || item.destination !== "internal")
+      throw Error("Tâche ou session invalide.");
+    const { error } = await db
+      .from("tempo_items")
+      .insert({
+        user_id: uid,
+        item_id: item.id,
+        data: item,
+        deleted: false,
+        updated_at: new Date().toISOString(),
+      });
+    if (error?.code === "23505") throw Error("Tâche déjà enregistrée. Vérifiez le planning.");
+    fail(error);
+    await sync();
+  };
   window.tempoGoogleLoggedIn = () => !!user;
   window.tempoGoogleCall = async (body) => {
     if (!user) throw Error("Connecte ton compte Tempo");
@@ -408,12 +436,15 @@
     $("cloudLogin").hidden = true;
     $("cloudLogout").hidden = false;
     await sync();
+    window.tempoVoiceReady = true;
+    window.dispatchEvent(new Event("tempo-connected"));
     void window.tempoGoogleResume?.();
   }
   window.tempoCloudLogout = async () => {
     if (!confirm("Déconnecter la synchronisation ? Les données locales restent sur cet appareil."))
       return;
     await db.auth.signOut();
+    window.tempoVoiceReady = false;
     user = null;
     window.tempoGoogleClear?.();
     $("cloudLogin").hidden = false;
@@ -455,11 +486,17 @@
     if (!document.hidden) sync();
   });
   (async () => {
-    if (!db) return status("Bibliothèque Supabase indisponible");
+    if (!db) {
+      window.dispatchEvent(new Event("tempo-disconnected"));
+      return status("Bibliothèque Supabase indisponible");
+    }
     ready = true;
     if (state.owner) capture();
     const r = await db.auth.getSession();
     if (r.data.session) await activate(r.data.session.user);
-    else status("Connectez votre compte Tempo");
+    else {
+      status("Connectez votre compte Tempo");
+      window.dispatchEvent(new Event("tempo-disconnected"));
+    }
   })();
 })();

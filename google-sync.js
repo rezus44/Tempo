@@ -99,7 +99,15 @@ async function autoGoogleRead() {
     if (!googleToken || Date.now() > googleExpires - 60000) await refreshGoogle();
     await loadGoogleCalendars();
     if (!googleCalendars.length) return;
-    await syncGoogle();
+    const selected = $("googleCalendar").value;
+    if (selected) await syncGoogle();
+    const voiceCalendar = await window.voiceDefaultCalendar?.();
+    if (
+      voiceCalendar &&
+      voiceCalendar !== selected &&
+      googleCalendars.some((c) => c.id === voiceCalendar)
+    )
+      await queueGoogleOperation(() => readGoogleEvents(voiceCalendar));
   } catch (e) {
     gStatus("Google : " + e.message);
   } finally {
@@ -118,6 +126,7 @@ window.tempoGoogleClear = () => {
   googleToken = null;
   googleExpires = 0;
   googleCalendars = [];
+  window.dispatchEvent(new Event("tempo-agendas"));
   document.getElementById("googleCalendar").replaceChildren();
   gStatus("Compte Tempo déconnecté");
 };
@@ -150,6 +159,7 @@ async function loadGoogleCalendars() {
   try {
     const result = await gFetch("/users/me/calendarList?maxResults=250");
     googleCalendars = (result.items || []).filter((c) => ["owner", "writer"].includes(c.accessRole));
+    window.dispatchEvent(new Event("tempo-agendas"));
     const select = document.getElementById("googleCalendar");
     const saved = select.value || localStorage.getItem(G_CAL_KEY);
     select.replaceChildren(new Option("Choisir un agenda Google", ""));
@@ -256,7 +266,8 @@ document.getElementById("googleCalendar").addEventListener("change", () => {
   void syncGoogle();
 });
 
-async function saveGoogleEvent(item) {
+async function saveGoogleEvent(item, requestedCalendar) {
+  if (requestedCalendar && !googleLinks) throw Error("Liens Google indisponibles.");
   if (!item.destination.startsWith("google")) return;
   const selected = document.getElementById("googleCalendar").value;
   const payload = googleEventFromItem(item);
@@ -267,7 +278,21 @@ async function saveGoogleEvent(item) {
       if (generation !== googleGeneration || !window.tempoGoogleLoggedIn?.())
         throw Error("Connecte Google dans les paramètres.");
       const link = googleLinks[item.id];
-      const calendarId = link?.calendarId || selected;
+      const calendarId = requestedCalendar || link?.calendarId || selected;
+      if (requestedCalendar) {
+        if (
+          !googleCalendars.some((c) => c.id === calendarId && ["owner", "writer"].includes(c.accessRole))
+        )
+          throw Error("Agenda indisponible.");
+        if (link) throw Error("Rendez-vous déjà enregistré.");
+        const access = await gFetch("/users/me/calendarList/" + encodeURIComponent(calendarId));
+        if (
+          access.id !== calendarId ||
+          !["owner", "writer"].includes(access.accessRole) ||
+          generation !== googleGeneration
+        )
+          throw Error("Écriture refusée sur cet agenda.");
+      }
       if (!googleCalendars.some((calendar) => calendar.id === calendarId))
         throw Error("Choisis un agenda Google modifiable dans les paramètres.");
       if (hash === link?.localHash) return;
@@ -313,11 +338,13 @@ async function saveGoogleEvent(item) {
           result = existing;
         }
       }
+      if (!result?.id) throw Error("Confirmation Google absente.");
       googleLinks[item.id] = { calendarId, eventId: result.id, etag: result.etag, localHash: hash };
       saveGoogleLinks();
       gStatus("Rendez-vous enregistré dans Google Agenda.");
     });
   } catch (error) {
+    if (requestedCalendar) throw error;
     const detail =
       error.status === 412
         ? "Le rendez-vous a changé dans Google depuis sa dernière lecture. Vérifie les deux versions."

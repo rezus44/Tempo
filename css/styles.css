@@ -1078,3 +1078,9 @@ dialog::backdrop {
 .day-drop-target {
   outline: 3px solid #6366b6 !important;
 }
+#voicePreview .two, #voicePrefs .two { grid-template-columns:repeat(2,minmax(0,1fr)); gap:0 12px }
+#voicePreview input, #voicePreview select {min-width:0;max-width:100%;font-size:16px}
+#voicePreview h2 {margin:0}
+#voicePhrase, #vNotice {overflow-wrap:anywhere}
+#voicePreview .foot {position:sticky;bottom:-22px;background:white;padding:12px 0}
+#vNotice {color:#92400e;font-size:14px}

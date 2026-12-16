@@ -39,7 +39,10 @@ const path = require("node:path");
       window.calls = [];
       window.supabase = {
         createClient: () => ({
-          auth: { getSession: async () => ({ data: { session: { user: { id: "me" } } } }) },
+          auth: {
+            getUser: async () => ({ data: { user: window.denied ? null : { id: "me" } } }),
+            getSession: async () => ({ data: { session: { user: { id: "me" } } } }),
+          },
           from(table) {
             let write;
             return {
@@ -54,9 +57,19 @@ const path = require("node:path");
                 return this;
               },
               range: async () => ({ data: structuredClone(rows) }),
-              maybeSingle: async () => ({ data: null }),
+              maybeSingle: async () => ({
+                data: window.disabledRemote
+                  ? { data: { notifications: { siri: { enabled: false } } } }
+                  : null,
+              }),
               insert(row) {
                 write = row;
+                if (
+                  table === "tempo_items" &&
+                  !row.deleted &&
+                  !rows.some((r) => r.item_id === row.item_id)
+                )
+                  rows.push(row);
                 return this;
               },
               update(row) {
@@ -156,6 +169,95 @@ const path = require("node:path");
       true,
     );
     assert.deepEqual(errors, []);
+    page.setDefaultTimeout(4000);
+    const dictate = async (kind, text) => {
+      await page.evaluate(
+        (hash) => (location.hash = hash),
+        "siri=" + kind + "&texte=" + encodeURIComponent(text),
+      );
+      await page.waitForSelector("#voicePreview[open]");
+      assert.equal(await page.evaluate(() => location.hash), "");
+    };
+    await dictate("tache", "<img src=x> demain à 9h, échéance vendredi");
+    assert.equal(await page.locator("#voicePhrase img").count(), 0);
+    assert.equal(await page.inputValue("#vStart"), "09:00");
+    assert.equal(await page.inputValue("#vEnd"), "09:30");
+    assert.equal(await page.inputValue("#vCategory"), "tempo-taches");
+    await page.click("#vCancel");
+    assert.equal(await page.evaluate(() => rows.length), 2);
+    await dictate("tache", "Tester demain à 9h");
+    await page.fill("#vTitle", "Titre corrigé");
+    await page.click("#vSave");
+    await page.waitForSelector("#voicePreview", { state: "hidden" });
+    assert.equal(
+      await page.evaluate(() => rows.filter((r) => r.data.title === "Titre corrigé").length),
+      1,
+    );
+    await dictate("tache", "Titre corrigé demain à 9h");
+    await page.click("#vSave");
+    await page.waitForFunction(() => vNotice.textContent.includes("déjà"));
+    await page.click("#vCancel");
+    await page.evaluate(() => {
+      googleCalendars = [
+        { id: "work", summary: "Travail", accessRole: "writer" },
+        { id: "readonly", summary: "Privé", accessRole: "reader" },
+      ];
+      dispatchEvent(new Event("tempo-agendas"));
+      window.writes = [];
+      window.role = "reader";
+      gFetch = async (path, opts) => {
+        if (path === "/users/me/calendarList/work") return { id: "work", accessRole: role };
+        if (opts?.method === "POST") {
+          writes.push(JSON.parse(opts.body));
+          return { id: writes[0].id, etag: "1" };
+        }
+        throw Error("Requête inattendue");
+      };
+    });
+    await dictate("rdv", "Réunion lundi de 10h à midi, typologie professionnel, agenda Travail");
+    assert.equal(await page.inputValue("#vCalendar"), "work");
+    assert.equal(await page.inputValue("#vCategory"), "pro");
+    assert.equal(await page.inputValue("#vEnd"), "12:00");
+    assert.equal(await page.locator("#vCalendar option").count(), 2);
+    await page.click("#vSave");
+    await page.waitForFunction(() => vNotice.textContent.includes("refusée"));
+    assert.equal(await page.evaluate(() => writes.length), 0);
+    await page.evaluate(() => (window.role = "writer"));
+    await page.click("#vSave");
+    await page.waitForSelector("#voicePreview", { state: "hidden" });
+    assert.equal(await page.evaluate(() => writes.length), 1);
+    await page.evaluate(() => openSettings("siri"));
+    await page.fill("#voiceTaskMin", "55");
+    await page.click("#voicePrefs button");
+    await dictate("tache", "Courses dans deux heures");
+    assert.equal(await page.inputValue("#vMinutes"), "55");
+    await page.click("#vCancel");
+    await page.uncheck("#voiceOn");
+    await page.click("#voicePrefs button");
+    await page.evaluate(() => (location.hash = "siri=tache&texte=interdit"));
+    await page.waitForFunction(() => voiceStatus.textContent.includes("désactivée"));
+    assert.equal(await page.isVisible("#voicePreview"), false);
+    await page.evaluate(() => localStorage.clear());
+    // Cold start, untrusted fragments, revoked sessions and revoked preferences.
+    await page.goto("http://localhost/?cold#siri=tache&texte=Essai%20demain%20%C3%A0%209h");
+    await page.waitForSelector("#voicePreview[open]");
+    assert.equal(await page.inputValue("#vTitle"), "Essai");
+    assert.equal(await page.evaluate(() => location.hash), "");
+    await page.evaluate(() => (window.denied = true));
+    await page.click("#vSave");
+    await page.waitForFunction(() => vNotice.textContent.includes("expirée"));
+    assert.equal(await page.evaluate(() => rows.length), 2);
+    await page.evaluate(() => {
+      window.denied = false;
+      window.disabledRemote = true;
+    });
+    await page.click("#vSave");
+    await page.waitForFunction(() => vNotice.textContent.includes("désactivée"));
+    assert.equal(await page.evaluate(() => rows.length), 2);
+    await page.click("#vCancel");
+    await page.goto("http://localhost/?malformed#siri=rdv&texte=%ZZ");
+    await page.waitForFunction(() => voiceStatus.textContent.includes("invalide"));
+    assert.equal(await page.isVisible("#voicePreview"), false);
     await page.goto("http://localhost/?bad");
     assert.deepEqual(
       await page.evaluate(() => [localStorage.getItem(KEY), calls.length, document.body.inert]),

@@ -43,11 +43,13 @@ function displayTime(i, day) {
 }
 function openSettings(section) {
   const area = $("settingsArea");
+  if (section === "siri") window.dispatchEvent(new Event("tempo-voice-settings"));
   area.hidden = false;
   document
     .querySelectorAll(".settings-section")
     .forEach((el) => (el.hidden = el.dataset.settings !== section));
   const names = {
+    siri: "Dictée Siri",
     calendars: "Calendriers visibles",
     colors: "Typologies et couleurs",
     connection: "Connexion des calendriers",

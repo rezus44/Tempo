@@ -12,6 +12,7 @@ function notificationSettings() {
 }
 function saveNotificationSettings() {
   const settings = {
+    ...notificationSettings(),
     email: $("defaultNotifyEmail").value.trim(),
     enabled: $("defaultNotifyEnabled").checked,
   };

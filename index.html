@@ -6,7 +6,8 @@
     <meta name="theme-color" content="#f7f5f2" />
     <link rel="manifest" href="manifest.webmanifest" />
     <title>Tempo — Mon planning</title>
-    <link rel="stylesheet" href="css/styles.css?v=4.7.0" />
+    <link rel="stylesheet" href="css/styles.css?v=4.8.0-beta.1" />
+    <script src="js/entree-siri.js?v=4.8.0-beta.1"></script>
   </head>
   <body>
     <header>
@@ -27,7 +28,7 @@
               font-weight: 700;
             "
             aria-label="Version de Tempo"
-            >v4.7.0</span
+            >v4.8.0-beta.1</span
           >
         </div>
       </div>
@@ -35,6 +36,7 @@
         <details class="settings-menu" id="settingsMenu">
           <summary aria-label="Ouvrir les paramètres">⚙ Paramètres</summary>
           <nav class="settings-options">
+            <button type="button" onclick="openSettings('siri')">🎙 Dictée Siri</button>
             <button type="button" onclick="openSettings('calendars')">📅 Calendriers visibles</button
             ><button type="button" onclick="openSettings('colors')">🎨 Typologies et couleurs</button
             ><button type="button" onclick="openSettings('connection')">
@@ -81,6 +83,44 @@
           <strong id="settingsHeading">Paramètres</strong
           ><button class="ghost" onclick="closeSettings()">✕ Fermer</button>
         </div>
+        <section class="panel settings-section" data-settings="siri" hidden>
+          <form id="voicePrefs">
+            <label
+              ><input id="voiceOn" type="checkbox" checked /> Autoriser les raccourcis de dictée</label
+            >
+            <label for="voiceMode">Avant enregistrement</label>
+            <select id="voiceMode">
+              <option>Aperçu modifiable avec validation</option>
+              <option disabled>Automatique · à venir</option>
+            </select>
+            <label for="voiceAgenda">Agenda Google des rendez-vous</label
+            ><select id="voiceAgenda"></select>
+            <div class="two">
+              <div>
+                <label for="voiceTask">Typologie des tâches</label
+                ><select required id="voiceTask"></select>
+              </div>
+              <div>
+                <label for="voiceTaskMin">Durée des tâches (min)</label
+                ><input id="voiceTaskMin" type="number" min="5" max="1440" step="5" required />
+              </div>
+              <div>
+                <label for="voiceEvent">Typologie des rendez-vous</label
+                ><select required id="voiceEvent"></select>
+              </div>
+              <div>
+                <label for="voiceEventMin">Durée des rendez-vous (min)</label
+                ><input id="voiceEventMin" type="number" min="5" max="1440" step="5" required />
+              </div>
+            </div>
+            <p class="notice">
+              Seuls les agendas Google modifiables sont proposés. Les réglages suivent votre compte
+              Tempo.
+            </p>
+            <button class="primary">Enregistrer les réglages</button>
+            <p id="voiceStatus" role="status"></p>
+          </form>
+        </section>
         <section class="panel settings-section" data-settings="calendars">
           <strong>Calendriers visibles</strong>
           <div class="filters" id="filters" style="margin-top: 12px"></div>
@@ -281,6 +321,38 @@
         </div>
       </form>
     </dialog>
+    <dialog id="voicePreview" aria-labelledby="voiceHeading">
+      <form id="voiceForm">
+        <h2 id="voiceHeading">Dictée Tempo</h2>
+        <p id="voicePhrase" class="notice"></p>
+        <label for="vTitle">Titre</label><input id="vTitle" required maxlength="250" />
+        <div class="two">
+          <div><label for="vDate">Début</label><input id="vDate" type="date" required /></div>
+          <div><label for="vStart">Heure</label><input id="vStart" type="time" required /></div>
+          <div><label for="vEndDate">Fin</label><input id="vEndDate" type="date" required /></div>
+          <div><label for="vEnd">Heure de fin</label><input id="vEnd" type="time" required /></div>
+          <div>
+            <label for="vMinutes">Durée (min)</label
+            ><input id="vMinutes" type="number" min="5" max="1440" required />
+          </div>
+          <div>
+            <label for="vCategory">Typologie</label
+            ><select id="vCategory" required></select>
+          </div>
+        </div>
+        <label for="vPlace">Lieu ou adresse</label><input id="vPlace" maxlength="500" />
+        <div id="vDeadline">
+          <label for="vDue">Échéance facultative</label><input type="date" id="vDue" />
+        </div>
+        <label for="vCalendar">Destination</label
+        ><select id="vCalendar" required></select>
+        <p id="vNotice" role="status"></p>
+        <div class="foot">
+          <button id="vCancel" class="ghost" type="button">Annuler</button>
+          <button class="primary" id="vSave">Enregistrer</button>
+        </div>
+      </form>
+    </dialog>
     <dialog id="editor">
       <form id="editForm" onsubmit="save(event)">
         <div class="toolbar">
@@ -396,17 +468,17 @@
         </div>
       </form>
     </dialog>
-    <script data-version="4.7.0" src="js/typologies.js?v=4.7.0"></script>
-    <script src="js/stockage.js?v=4.7.0"></script>
-    <script src="js/calendrier.js?v=4.7.0"></script>
-    <script src="js/notifications.js?v=4.7.0"></script>
-    <script src="js/editeur.js?v=4.7.0"></script>
-    <script src="js/sauvegarde.js?v=4.7.0"></script>
-    <script src="js/taches.js?v=4.7.0"></script>
-    <script src="js/app.js?v=4.7.0"></script>
+    <script data-version="4.8.0-beta.1" src="js/typologies.js?v=4.8.0-beta.1"></script>
+    <script src="js/stockage.js?v=4.8.0-beta.1"></script>
+    <script src="js/calendrier.js?v=4.8.0-beta.1"></script>
+    <script src="js/notifications.js?v=4.8.0-beta.1"></script>
+    <script src="js/editeur.js?v=4.8.0-beta.1"></script>
+    <script src="js/sauvegarde.js?v=4.8.0-beta.1"></script>
+    <script src="js/taches.js?v=4.8.0-beta.1"></script>
+    <script src="js/app.js?v=4.8.0-beta.1"></script>
     <script src="https://accounts.google.com/gsi/client" async defer></script>
     <script
-      src="google-sync.js?v=4.7.0"
+      src="google-sync.js?v=4.8.0-beta.1"
       onload="window.tempoCheck && window.tempoCheck()"
       onerror="
         window.tempoReport &&
@@ -414,7 +486,8 @@
       "
     ></script>
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-    <script src="cloud.js?v=4.7.0"></script>
-    <script src="js/version.js?v=4.7.0"></script>
+    <script src="cloud.js?v=4.8.0-beta.1"></script>
+    <script src="js/version.js?v=4.8.0-beta.1"></script>
+    <script type="module" src="js/dictee.mjs?v=4.8.0-beta.1"></script>
   </body>
 </html>
