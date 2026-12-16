@@ -1,6 +1,6 @@
 # Deux raccourcis pour dicter dans Tempo
 
-Cette version est en attente de validation. Les liens ci-dessous fonctionneront après publication. Pour tester une préversion, remplacez uniquement la partie avant le signe # par son adresse HTTPS de confiance.
+Ces raccourcis fonctionnent avec Tempo 4.8.0. Ouvrez la version à jour dans Safari avant de commencer.
 
 ## Avant la première dictée
 

@@ -1,4 +1,4 @@
-TEMPO — 4.8.0-beta.1 • Dictée en une phrase
+TEMPO — 4.8.0 • Dictée en une phrase
 
 Voir DICTEE-IPHONE.md pour les deux raccourcis. Le script entree-siri.js
 retire le fragment avant le chargement des bibliothèques externes.
